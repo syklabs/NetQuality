@@ -10,7 +10,7 @@ echo "Tips: Run the following script to automatically upgrade Bash."
 echo "bash <(curl -sL https://raw.githubusercontent.com/xykt/NetQuality/main/ref/upgrade_bash.sh)"
 exit 0
 fi
-}
+} 
 check_bash
 Font_B="\033[1m"
 Font_D="\033[2m"
