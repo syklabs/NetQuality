@@ -41,9 +41,6 @@ declare IP=""
 declare IPhide
 declare fullIP=0
 declare YY="cn"
-declare is_dep=1
-declare is_nexttrace=1
-declare is_speedtest=1
 declare -A bgp
 declare -A getbgp
 declare -A getnat
@@ -57,7 +54,10 @@ declare -A cupstream
 declare -A pcode
 declare -A pshort
 declare -A pname
-declare -A pdm
+declare -A province_ids
+declare -A carrier_num=([ct]=1 [cu]=2 [cm]=3)
+declare -A carrier_name_zh=([ct]="电信" [cu]="联通" [cm]="移动")
+declare -a delay_provinces=()
 declare -A presu
 declare -A pavg
 declare -A pout
@@ -79,9 +79,12 @@ declare -A rww
 declare -A rcn
 declare -A routww
 declare -A routcn
+declare -a route_summary_cities=()
+declare -A route_summary_index
 declare rgia=0
 declare -A AS_MAPPING
 declare -A rmcode
+declare -A rmcarrier
 declare -A rmresu
 declare rmtestnum
 declare -A rmallasn
@@ -120,6 +123,11 @@ declare usePROXY=""
 declare CurlARG=""
 declare UA_Browser
 declare rawgithub
+declare probe_ref_url
+declare stun_profile
+declare probe_config
+declare domestic_config
+declare domestic_backend=""
 declare ISO3166
 declare display_max_len=80
 declare mode_ping=0
@@ -255,6 +263,7 @@ sroute[udp]="UDP:  "
 sspeedtest[title]="6. CN NetSpeed $Font_I${Font_U}Send$Font_Suffix ${Font_I}Delay ${Font_U}Receive$Font_Suffix ${Font_I}Delay$Font_Suffix||Unit: ${Font_U}Mbps$Font_Suffix$Font_I ms  ${Font_U}Send$Font_Suffix ${Font_I}Delay ${Font_U}Receive$Font_Suffix ${Font_I}Delay$Font_Suffix"
 sspeedtest[no_servers]="Ookla did not return some configured servers (NoServersException)."
 sspeedtest[limit]="Ookla rate limit reached. Remaining Speedtest nodes were skipped."
+sspeedtest[missing]="No measurement"
 siperf[title]="7. Global Network   $Font_I${Font_U}Send$Font_Suffix ${Font_I}Retr ${Font_U}Recv$Font_Suffix ${Font_I}Retr$Font_Suffix||Unit: ms ${Font_U}Mbps$Font_Suffix$Font_I Delay ${Font_U}Send$Font_Suffix ${Font_I}Retr ${Font_U}Recv$Font_Suffix ${Font_I}Retr$Font_Suffix"
 siperf[send]=" Send"
 siperf[recv]=" Receive"
@@ -288,7 +297,7 @@ sinfo[route]="正在检测大陆三网回程线路"
 sinfo[lroute]=24
 sinfo[moderoute]="正在检测TCP回程详细路由"
 sinfo[lmoderoute]=23
-sinfo[speedtest]="正在检测三网Speedtest之"
+sinfo[speedtest]="正在检测国内网速："
 sinfo[lspeedtest]=23
 sinfo[iperf]="正在检测国际互连："
 sinfo[liperf]=18
@@ -355,6 +364,7 @@ sroute[udp]="UDP："
 sspeedtest[title]="六、国内测速   $Font_I$Font_U发送$Font_Suffix  $Font_I延迟    $Font_U接收$Font_Suffix  $Font_I延迟$Font_Suffix||单位：${Font_U}Mbps$Font_Suffix$Font_I ms  $Font_U发送$Font_Suffix  $Font_I延迟    $Font_U接收$Font_Suffix  $Font_I延迟$Font_Suffix"
 sspeedtest[no_servers]="Ookla 未返回部分预设测速节点（NoServersException）。"
 sspeedtest[limit]="Ookla 已限流，剩余测速节点已跳过。"
+sspeedtest[missing]="缺测"
 siperf[title]="七、国际互连   $Font_I延迟 $Font_U发送$Font_Suffix $Font_I重传 $Font_U接收$Font_Suffix $Font_I重传$Font_Suffix||单位：ms ${Font_U}Mbps$Font_Suffix$Font_I  延迟 $Font_U发送$Font_Suffix $Font_I重传 $Font_U接收$Font_Suffix $Font_I重传$Font_Suffix"
 siperf[send]="之发送"
 siperf[recv]="之接收"
@@ -389,31 +399,57 @@ kill_progress_bar(){
 kill "$bar_pid" 2>/dev/null&&echo -ne "\r"
 }
 install_dependencies(){
-local is_dep=1
-local is_nexttrace=1
-local is_speedtest=1
-local is_stun=1
-if [ "$(uname)" == "Darwin" ]||[ $(id -u) -eq 0 ];then
+local phase=$1
+local os=$(uname)
+local -a packages=()
+local need_nexttrace=0 need_speedtest=0 need_stun=0
+if [[ $os == "Darwin" || $(id -u) -eq 0 ]];then
 usesudo=""
 fi
-if ! jq --version >/dev/null 2>&1||! curl --version >/dev/null 2>&1||! command -v convert >/dev/null 2>&1||! command -v mtr >/dev/null 2>&1||! command -v iperf3 >/dev/null 2>&1||(! command -v stun >/dev/null 2>&1&&command -v apt >/dev/null 2>&1)||(! command -v free >/dev/null 2>&1&&[[ "$(uname)" != "Darwin" ]]);then
-is_dep=0
+if [[ $phase == base ]];then
+command -v jq >/dev/null 2>&1||packages+=(jq)
+command -v curl >/dev/null 2>&1||packages+=(curl)
+else
+if [[ $domestic_backend == iperf3 || ($mode_skip != *7* && $mode_low -eq 0) ]];then
+command -v iperf3 >/dev/null 2>&1||packages+=(iperf3)
 fi
-if ! command -v nexttrace >/dev/null 2>&1;then
-is_nexttrace=0
+if [[ $domestic_backend == ookla ]]&&! command -v speedtest >/dev/null 2>&1;then
+need_speedtest=1
 fi
-if ! command -v speedtest >/dev/null 2>&1;then
-is_speedtest=0
+if [[ $mode_skip != *5* ]]&&! command -v nexttrace >/dev/null 2>&1;then
+need_nexttrace=1
 fi
-if ! command -v stun >/dev/null 2>&1&&(command -v apk >/dev/null 2>&1||command -v dnf >/dev/null 2>&1||command -v yum >/dev/null 2>&1||command -v zypper >/dev/null 2>&1||command -v xbps-install >/dev/null 2>&1||command -v pacman >/dev/null 2>&1);then
-is_stun=0
+if [[ $mode_skip != *4* || $mode_skip != *7* || ($mode_skip != *5* && $mode_route -eq 0 && $IPV6check -eq 1 && $IPV6work -eq 1) ]];then
+command -v mtr >/dev/null 2>&1||packages+=(mtr)
 fi
-if [[ $is_dep -eq 0 || $is_nexttrace -eq 0 || $is_speedtest -eq 0 ]];then
+if [[ $mode_skip != *4* || $mode_skip != *5* || $mode_skip != *7* ]];then
+[[ $os == "Darwin" ]]||command -v free >/dev/null 2>&1||packages+=(procps)
+fi
+if [[ $mode_skip != *1* || $mode_skip != *4* || $mode_skip != *5* || $mode_skip != *7* || -n $domestic_backend ]];then
+command -v bc >/dev/null 2>&1||packages+=(bc)
+fi
+if [[ $mode_skip != *2* && $IPV4check -eq 1 && $IPV4work -eq 1 ]]&&! command -v stun >/dev/null 2>&1;then
+if command -v apt >/dev/null 2>&1;then
+packages+=(stun)
+elif [[ -n $(command -v apk dnf yum zypper xbps-install pacman 2>/dev/null) ]];then
+need_stun=1
+fi
+fi
+fi
+if ((${#packages[@]} == 0 && need_nexttrace == 0 && need_speedtest == 0 && need_stun == 0));then
+return 0
+fi
+if [[ -n $usesudo ]]&&((${#packages[@]} || need_speedtest || need_stun))&&! command -v sudo >/dev/null 2>&1;then
+printf '%s\n' "${swarn[3]}" >&2
+return 3
+fi
 echo -e "Lacking necessary dependencies."
-[[ $is_dep -eq 0 ]]&&echo -e "Packages $Font_I${Font_Cyan}jq curl imagemagick mtr iperf3 stun bc$Font_Suffix will be installed using package manager$Font_Suffix."
-[[ $is_nexttrace -eq 0 ]]&&echo -e "Application $Font_I${Font_Cyan}nexttrace$Font_Suffix will be installed via $Font_Green${Font_I}curl nxtrace.org/nt |bash$Font_Suffix by ${Font_U}https://www.nxtrace.org/$Font_Suffix official."
-[[ $is_speedtest -eq 0 ]]&&echo -e "Application $Font_I${Font_Cyan}speedtest$Font_Suffix will be installed using ${Font_B}Speedtest.net$Font_Suffix official installation method ${Font_U}https://www.speedtest.net/apps/cli$Font_Suffix."
+((${#packages[@]}))&&echo -e "Packages $Font_I${Font_Cyan}${packages[*]}$Font_Suffix will be installed using the package manager."
+((need_nexttrace))&&echo -e "Application $Font_I${Font_Cyan}nexttrace$Font_Suffix will be installed via $Font_Green${Font_I}curl nxtrace.org/nt |bash$Font_Suffix by ${Font_U}https://www.nxtrace.org/$Font_Suffix official."
+((need_speedtest))&&echo -e "Application $Font_I${Font_Cyan}speedtest$Font_Suffix will be installed using ${Font_B}Speedtest.net$Font_Suffix official installation method ${Font_U}https://www.speedtest.net/apps/cli$Font_Suffix."
+((need_stun))&&echo -e "Application $Font_I${Font_Cyan}stun$Font_Suffix will be installed."
 if [[ $mode_yes -eq 0 ]];then
+local prompt choice
 prompt=$(printf "Continue? (${Font_Green}y$Font_Suffix/${Font_Red}n$Font_Suffix): ")
 read -p "$prompt" choice
 case "$choice" in
@@ -428,98 +464,89 @@ esac
 else
 echo -e "Detected parameter $Font_Green-y$Font_Suffix. Continue installation..."
 fi
-if [[ $is_dep -eq 0 ]];then
-if [ "$(uname)" == "Darwin" ];then
-install_packages "brew" "brew install"
-elif [ -f /etc/os-release ];then
-. /etc/os-release
-if [ $(id -u) -ne 0 ]&&! command -v sudo >/dev/null 2>&1;then
-ERRORcode=3
+if ((${#packages[@]}));then
+install_packages "$os" "${packages[@]}"||return $?
 fi
-case $ID in
-debian)install_packages "apt" "apt-get install -y"
-;;
-ubuntu|linuxmint)install_packages "apt" "apt-get install -y"
-;;
-rhel|centos|almalinux|rocky|anolis)if
-[ "$(echo $VERSION_ID|cut -d '.' -f1)" -ge 8 ]
-then
-install_packages "dnf" "dnf install -y"
-else
-install_packages "yum" "yum install -y"
+if ((need_nexttrace));then
+curl -s nxtrace.org/nt|bash||return $?
 fi
-;;
-arch|manjaro)install_packages "pacman" "pacman -S --noconfirm"
-;;
-alpine)install_packages "apk" "apk add"
-;;
-fedora)install_packages "dnf" "dnf install -y"
-;;
-alinux)install_packages "yum" "yum install -y"
-;;
-suse|opensuse*)install_packages "zypper" "zypper install -y"
-;;
-void)install_packages "xbps" "xbps-install -Sy"
-;;
-*)echo "Unsupported distribution: $ID"
-exit 1
-esac
-elif [ -n "$PREFIX" ];then
-install_packages "pkg" "pkg install"
-else
-echo "Cannot detect distribution because /etc/os-release is missing."
-exit 1
+if ((need_speedtest));then
+install_speedtest||return $?
 fi
-fi
-if [[ $is_nexttrace -eq 0 ]];then
-curl -s nxtrace.org/nt|bash
-fi
-if [[ $is_speedtest -eq 0 ]];then
-install_speedtest
-fi
-if [[ $is_stun -eq 0 ]];then
-install_stun
-fi
+if ((need_stun));then
+install_stun||return $?
 fi
 }
 install_packages(){
-local package_manager=$1
-local install_command=$2
-case $package_manager in
+local os=$1
+shift
+local manager ID VERSION_ID
+local -a packages=("$@") install_command=()
+if [[ $os == "Darwin" ]];then
+manager=brew
+elif [[ -f /etc/os-release ]];then
+. /etc/os-release
+case $ID in
+debian|ubuntu|linuxmint)manager=apt;;
+rhel|centos|almalinux|rocky|anolis)
+if [[ ${VERSION_ID%%.*} -ge 8 ]];then manager=dnf;else manager=yum;fi
+;;
+arch|manjaro)manager=pacman;;
+alpine)manager=apk;;
+fedora)manager=dnf;;
+alinux)manager=yum;;
+suse|opensuse*)manager=zypper;;
+void)manager=xbps;;
+*)echo "Unsupported distribution: $ID"
+return 1
+esac
+elif [[ -n $PREFIX ]];then
+manager=pkg
+else
+echo "Cannot detect distribution because /etc/os-release is missing."
+return 1
+fi
+case $manager in
 apt)$usesudo apt update
-$usesudo $install_command jq curl imagemagick mtr-tiny iperf3 stun bc procps
+packages=("${packages[@]/#mtr/mtr-tiny}")
+install_command=(apt-get install -y)
 ;;
-dnf)$usesudo $install_command epel-release
-$usesudo $package_manager makecache
-$usesudo $install_command jq curl ImageMagick mtr iperf3 bc procps-ng libstdc++
-;;
-yum)$usesudo $install_command epel-release
-$usesudo $package_manager makecache
-$usesudo $install_command jq curl ImageMagick mtr iperf3 bc procps-ng libstdc++
+dnf|yum)$usesudo "$manager" install -y epel-release
+$usesudo "$manager" makecache
+packages=("${packages[@]/#procps/procps-ng}" libstdc++)
+install_command=("$manager" install -y)
 ;;
 pacman)$usesudo pacman -Sy
-$usesudo $install_command jq curl imagemagick mtr iperf3 bc procps-ng
+packages=("${packages[@]/#procps/procps-ng}")
+install_command=(pacman -S --noconfirm)
+;;
+apk)$usesudo apk update
+packages+=(gcompat libstdc++)
+install_command=(apk add)
+;;
+pkg)$usesudo pkg update
+packages+=(libstdcxx)
+install_command=(pkg install)
+;;
+brew)install_command=(brew install)
+;;
+zypper)$usesudo zypper refresh
+packages+=(libstdc++6)
+install_command=(zypper install -y)
+;;
+xbps)$usesudo xbps-install -Sy
+packages=("${packages[@]/#procps/procps-ng}" gcompat libstdc++)
+install_command=(xbps-install -Sy)
+;;
+esac
+$usesudo "${install_command[@]}" "${packages[@]}"||return $?
+if [[ $manager == pacman ]];then
 if command -v paru >/dev/null 2>&1;then
 paru -S --noconfirm gcompat
 elif command -v yay >/dev/null 2>&1;then
 yay -S --noconfirm gcompat
 fi
-;;
-apk)$usesudo apk update
-$usesudo $install_command jq curl imagemagick mtr iperf3 bc procps gcompat libstdc++
-;;
-pkg)$usesudo $package_manager update
-$usesudo $package_manager $install_command jq curl imagemagick mtr iperf3 bc procps libstdcxx
-;;
-brew)eval "$(/opt/homebrew/bin/brew shellenv)"
-$install_command jq curl imagemagick mtr iperf3 bc
-;;
-zypper)$usesudo zypper refresh
-$usesudo $install_command jq curl imagemagick mtr iperf3 bc procps libstdc++6
-;;
-xbps)$usesudo xbps-install -Sy
-$usesudo $install_command jq curl imagemagick mtr iperf3 bc procps-ng gcompat libstdc++
-esac
+fi
 }
 install_speedtest(){
 if [ "$(uname)" == "Darwin" ];then
@@ -599,9 +626,13 @@ local http_code
 http_code=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout "$timeout" "$url" 2>/dev/null)
 if [[ $http_code == "204" ]];then
 rawgithub="https://github.com/xykt/NetQuality/raw/"
+probe_ref_url="https://raw.githubusercontent.com/waltli/NetQuality/main/ref"
+stun_profile="direct"
 return 0
 else
 rawgithub="https://testingcf.jsdelivr.net/gh/xykt/NetQuality@"
+probe_ref_url="https://testingcf.jsdelivr.net/gh/waltli/NetQuality@main/ref"
+stun_profile="fallback"
 return 1
 fi
 }
@@ -1041,19 +1072,18 @@ done
 echo "$uuid"
 }
 get_nat(){
+local target address port result
+target=$(probe_targets stun 4 "$stun_profile")||return 1
+IFS=$'\t' read -r _ _ address port <<<"$target"
 local temp_info="$Font_Cyan$Font_B${sinfo[nat]}$Font_Suffix"
 ((ibar_step+=1))
 show_progress_bar "$temp_info" $((50-${sinfo[lnat]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 getnat=()
-if [[ $rawgithub == *"github.com"* ]];then
-local result=$(stun "stun.l.google.com" 2>/dev/null)
-else
-local result=$(stun "stun.miwifi.com" 2>/dev/null)
-fi
+result=$(stun "$address:$port" 2>/dev/null)
 getnat[nat]=$(echo "$result"|grep -oE "0x[0-9A-Fa-f]+")
-[[ -z ${getnat[nat]} ]]&&return 1
+[[ -z ${getnat[nat]} ]]&&return 0
 local val=$((${getnat[nat]}))
 local portpres=$((val&0x01))
 local filtering=$(((val&0x06)>>1))
@@ -1148,28 +1178,25 @@ local ipv=$7
 local port=$8
 [[ -z $domain || -z $ipv || -z $protocol || -z $psize || -z $count || -z $pv || -z $provider ]]&&return 1
 [[ $ipv != "4" && $ipv != "6" ]]&&return 1
-[[ $protocol != "ICMP" && $protocol != "TCP" && $protocol != "UDP" ]]&&return 1
-[[ -z $port ]]&&port=80
-local response
-local tmpresu=""
-local pingcom=""
-if [[ $protocol == "ICMP" ]];then
-pingcom="mtr -$ipv -c 1 -f 100 -C -G 1 -s $psize $domain"
-elif [[ $protocol == "TCP" ]];then
-pingcom="mtr -$ipv --tcp -P $port -c 1 -f 100 -C -G 1 -s $psize $domain"
-elif [[ $protocol == "UDP" ]];then
-pingcom="mtr -$ipv --udp -P $port -c 1 -f 100 -C -G 1 -s $psize $domain"
-fi
-response=$($pingcom 2>&1)
+local -a protocol_args=()
+case $protocol in
+ICMP);;
+TCP|UDP)[[ -n $port ]]||return 1
+protocol_args=(--"${protocol,,}" -P "$port")
+;;
+*)return 1;;
+esac
+local response tmpresu
+response=$(mtr -"$ipv" "${protocol_args[@]}" -c 1 -f 100 -C -G 1 -s "$psize" "$domain" 2>&1)
 tmpresu=$(echo "$response"|tr -d '\n'|awk -F',' '{print $24}')
 [[ -z $tmpresu || ! $tmpresu =~ ^[0-9]+(\.[0-9]+)?$ || ${#tmpresu} -gt 6 ]]&&tmpresu=0.00
 echo "$pv $provider $ipv $count $tmpresu"
 }
 process_pingtestresult(){
 local testresult=$1
+local ipv=$2
 local -A midresu
 local tmp_space=""
-local ipv
 local index
 local numbers
 local total
@@ -1183,11 +1210,14 @@ line=$(echo "$line"|xargs)
 [[ -z $line ]]&&continue
 IFS=' ' read -ra parts <<<"$line"
 index="${parts[0]}${parts[1]}${parts[2]}${parts[3]}"
-ipv="${parts[2]}"
 pout[$index]="${parts[4]}"
 done
-for province in $(echo "${!pcode[@]}"|sort -n);do
+for province in "${delay_provinces[@]}";do
 for j in 1 2 3;do
+if [[ -z ${pout[$province$j${ipv}1]+set} ]];then
+midresu[$province$j$ipv]="$Font_D$(printf '%*s—  ' "$((ping_test_count/2))" '')$Font_Suffix"
+continue
+fi
 total=0
 count=0
 lost=""
@@ -1234,6 +1264,29 @@ fi
 done
 }
 get_delay(){
+local ipv=$1 targets code carrier address port province slot
+local -A addresses=() ports=() seen=()
+targets=$(probe_targets latency "$ipv")||return 1
+delay_provinces=()
+pout=()
+pavg=()
+presu=()
+while IFS=$'\t' read -r code carrier address port;do
+[[ -n $code ]]||continue
+province=${province_ids[$code]}
+if [[ -z $province ]];then
+printf 'probe_nodes.json: unknown province code "%s" in latency\n' "$code" >&2
+return 1
+fi
+slot=$province${carrier_num[$carrier]}
+addresses[$slot]=$address
+ports[$slot]=$port
+if [[ -z ${seen[$province]} ]];then
+delay_provinces+=("$province")
+seen[$province]=1
+fi
+done <<<"$targets"
+((${#delay_provinces[@]}))||return 0
 local temp_info="$Font_Cyan$Font_B${sinfo[delay]}$Font_Suffix"
 ((ibar_step+=1))
 show_progress_bar "$temp_info" $((50-${sinfo[ldelay]}))&
@@ -1246,11 +1299,14 @@ local available_memory=1024
 local max_threads_by_memory=$(echo "$available_memory / 8"|bc)
 ((max_threads_by_memory<max_threads))&&max_threads=$max_threads_by_memory
 local current_threads=0
+local i j
 local tmpresult=$(for i in $(seq 1 $ping_test_count)
 do
-for province in $(echo "${!pcode[@]}"|sort -n);do
+for province in "${delay_provinces[@]}";do
 for j in 1 2 3;do
-ping_test "${pdm[$province$j$1]}" "TCP" 1400 "$i" "$province" "$j" "$1"&
+slot=$province$j
+[[ -n ${addresses[$slot]} ]]||continue
+ping_test "${addresses[$slot]}" "TCP" 1400 "$i" "$province" "$j" "$ipv" "${ports[$slot]}"&
 ((current_threads++))
 if ((current_threads>=max_threads));then
 wait -n
@@ -1260,7 +1316,8 @@ done
 done
 done
 wait)
-process_pingtestresult "$tmpresult"
+process_pingtestresult "$tmpresult" "$ipv"
+return 0
 }
 show_delay(){
 local count=0
@@ -1272,7 +1329,7 @@ else
 count=2
 echo -ne "\r${sdelay[title]}"
 fi
-for key in $(echo "${!pcode[@]}"|tr ' ' '\n'|sort -n);do
+for key in "${delay_provinces[@]}";do
 ((count++))
 if ((resu_per_line==1));then
 echo -ne "\r${presu[$key]}\n"
@@ -1319,12 +1376,13 @@ local domain="$1"
 local rmode="$2"
 local rnum="$3"
 local ipv="$4"
+local port="$5"
 local response
 local max_retries=10
 local retry_delay=5
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
-response=$(timeout -s SIGKILL 50 nexttrace "${nexttrace_mode_args[@]}" -p 80 -q 8 -"$ipv" --"$rmode" --raw --psize 1400 "$domain" 2>/dev/null | nexttrace_hop_rows raw)
+response=$(timeout -s SIGKILL 50 nexttrace "${nexttrace_mode_args[@]}" -p "$port" -q 8 -"$ipv" --"$rmode" --raw --psize 1400 "$domain" 2>/dev/null | nexttrace_hop_rows raw)
 [[ -n $response ]]&&break
 retry_count=$((retry_count+1))
 [[ $retry_count -lt $max_retries ]]&&sleep "$retry_delay"
@@ -1417,6 +1475,7 @@ local domain="$1"
 local rmode="$2"
 local rnum="$3"
 local ipv="$4"
+local port="$5"
 declare -A ips
 declare -A asns
 local max_hop=0
@@ -1428,7 +1487,7 @@ local max_retries=10
 local retry_delay=5
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
-response=$(timeout 60 mtr -"$ipv" --"$rmode" --no-dns -y 0 -P 80 -c 8 -C -Z 1 -G 1 -s 1400 "$domain" 2>/dev/null)
+response=$(timeout 60 mtr -"$ipv" --"$rmode" --no-dns -y 0 -P "$port" -c 8 -C -Z 1 -G 1 -s 1400 "$domain" 2>/dev/null)
 [[ $response != *"*mtr:*"* && $response == *"OK,"* ]]&&break
 retry_count=$((retry_count+1))
 [[ $retry_count -lt $max_retries ]]&&sleep "$retry_delay"
@@ -1571,6 +1630,26 @@ fi
 echo "$rnum $tresuww $tresucn"
 }
 get_route(){
+local ipv=$1 targets city carrier address port
+local -a addresses=() ports=()
+local -A seen=()
+targets=$(probe_targets summary "$ipv")||return 1
+route_summary_cities=()
+route_summary_index=()
+routww=()
+routcn=()
+rgia=0
+while IFS=$'\t' read -r city carrier address port;do
+[[ -n $city ]]||continue
+if [[ -z ${seen[$city]} ]];then
+route_summary_cities+=("$city")
+seen[$city]=1
+fi
+route_summary_index[$city/$carrier]=$((2*${#addresses[@]}+1))
+addresses+=("$address")
+ports+=("$port")
+done <<<"$targets"
+((${#addresses[@]}))||return 0
 local -a nexttrace_mode_args=()
 nexttrace_init_mode
 ibar_step=19
@@ -1579,31 +1658,21 @@ local temp_info="$Font_Cyan$Font_B${sinfo[route]}$Font_Suffix"
 show_progress_bar "$temp_info" $((50-${sinfo[lroute]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
-local ipv=$1
-local rdomain
-rdomain[1]="bj-ct-v$ipv.ip.zstaticcdn.com"
-rdomain[2]="bj-cu-v$ipv.ip.zstaticcdn.com"
-rdomain[3]="bj-cm-v$ipv.ip.zstaticcdn.com"
-rdomain[4]="sh-ct-v$ipv.ip.zstaticcdn.com"
-rdomain[5]="sh-cu-v$ipv.ip.zstaticcdn.com"
-rdomain[6]="sh-cm-v$ipv.ip.zstaticcdn.com"
-rdomain[7]="gd-ct-v$ipv.ip.zstaticcdn.com"
-rdomain[8]="gd-cu-v$ipv.ip.zstaticcdn.com"
-rdomain[9]="gd-cm-v$ipv.ip.zstaticcdn.com"
 local max_threads=18
 local available_memory=1024
 [[ "$(uname)" != "Darwin" ]]&&available_memory=$(free -m|awk '/Mem:/ {print $7}')
 local max_threads_by_memory=$(echo "$available_memory / 28"|bc)
 ((max_threads_by_memory<max_threads))&&max_threads=$max_threads_by_memory
 local current_threads=0
-local tmpresult=$(for i in $(seq 1 18)
-do
+local i
+local tmpresult=$(for ((i=1; i<=2*${#addresses[@]}; i++));do
 local protocol="tcp"
+local target=$(((i-1)/2))
 ((i%2==0))&&protocol="udp"
 if [[ $protocol == "udp" && $ipv == "6" ]];then
-mtr_test "${rdomain[$(((i+1)/2))]}" "$protocol" "$i" "$ipv"&
+mtr_test "${addresses[target]}" "$protocol" "$i" "$ipv" "${ports[target]}"&
 else
-nexttrace_test "${rdomain[$(((i+1)/2))]}" "$protocol" "$i" "$ipv"&
+nexttrace_test "${addresses[target]}" "$protocol" "$i" "$ipv" "${ports[target]}"&
 fi
 ((current_threads++))
 if ((current_threads>=max_threads));then
@@ -1643,6 +1712,7 @@ esac
 routww["$index"]="$spaceww$colorww$rww_value$Font_Suffix"
 routcn["$index"]="$colorcn$rcn_value$Font_Suffix$spacecn"
 done <<<"$tmpresult"
+return 0
 }
 function colorize_latency(){
 local latency_ms=$1
@@ -1676,33 +1746,41 @@ return 0
 show_route(){
 echo -ne "\r${sroute[title]}\n"
 if [[ $mode_route -eq 0 ]];then
-echo -ne "\r$Font_Cyan北京TCP：$Font_Green电信 $Font_Suffix${routww[1]}$Font_Green->$Font_Suffix${routcn[1]} || $Font_Green联通$Font_Suffix $Font_Suffix${routww[3]}$Font_Green->$Font_Suffix${routcn[3]} || $Font_Green移动$Font_Suffix $Font_Suffix${routww[5]}$Font_Green->$Font_Suffix${routcn[5]}\n"
-echo -ne "\r$Font_Cyan北京UDP：$Font_Green电信 $Font_Suffix${routww[2]}$Font_Green->$Font_Suffix${routcn[2]} || $Font_Green联通$Font_Suffix $Font_Suffix${routww[4]}$Font_Green->$Font_Suffix${routcn[4]} || $Font_Green移动$Font_Suffix $Font_Suffix${routww[6]}$Font_Green->$Font_Suffix${routcn[6]}\n"
-echo -ne "\r$Font_Cyan上海TCP：$Font_Green电信 $Font_Suffix${routww[7]}$Font_Green->$Font_Suffix${routcn[7]} || $Font_Green联通$Font_Suffix $Font_Suffix${routww[9]}$Font_Green->$Font_Suffix${routcn[9]} || $Font_Green移动$Font_Suffix $Font_Suffix${routww[11]}$Font_Green->$Font_Suffix${routcn[11]}\n"
-echo -ne "\r$Font_Cyan上海UDP：$Font_Green电信 $Font_Suffix${routww[8]}$Font_Green->$Font_Suffix${routcn[8]} || $Font_Green联通$Font_Suffix $Font_Suffix${routww[10]}$Font_Green->$Font_Suffix${routcn[10]} || $Font_Green移动$Font_Suffix $Font_Suffix${routww[12]}$Font_Green->$Font_Suffix${routcn[12]}\n"
-echo -ne "\r$Font_Cyan广州TCP：$Font_Green电信 $Font_Suffix${routww[13]}$Font_Green->$Font_Suffix${routcn[13]} || $Font_Green联通$Font_Suffix $Font_Suffix${routww[15]}$Font_Green->$Font_Suffix${routcn[15]} || $Font_Green移动$Font_Suffix $Font_Suffix${routww[17]}$Font_Green->$Font_Suffix${routcn[17]}\n"
-echo -ne "\r$Font_Cyan广州UDP：$Font_Green电信 $Font_Suffix${routww[14]}$Font_Green->$Font_Suffix${routcn[14]} || $Font_Green联通$Font_Suffix $Font_Suffix${routww[16]}$Font_Green->$Font_Suffix${routcn[16]} || $Font_Green移动$Font_Suffix $Font_Suffix${routww[18]}$Font_Green->$Font_Suffix${routcn[18]}\n"
+local city protocol carrier index separator
+for city in "${route_summary_cities[@]}";do
+for protocol in TCP UDP;do
+printf '\r%b%s%s：' "$Font_Cyan" "$city" "$protocol"
+separator=""
+for carrier in ct cu cm;do
+index=${route_summary_index[$city/$carrier]}
+[[ -n $index ]]||continue
+[[ $protocol == UDP ]]&&((index++))
+printf '%s%b%s %b%b%b->%b%b' "$separator" "$Font_Green" "${carrier_name_zh[$carrier]}" "$Font_Suffix" "${routww[$index]}" "$Font_Green" "$Font_Suffix" "${routcn[$index]}"
+separator=" || "
+done
+printf '\n'
+done
+done
 else
-local tmppv=""
 local tmpfont=""
 local tmpback=""
 local tmpdelay=""
 for ((i=1; i<=rmtestnum; i++));do
 ii=$(printf "%02d" "$i")
-case $((i%3)) in
-1)tmppv="电信"
+case "${rmcarrier[$i]}" in
+ct)
 tmpfont="$Font_Cyan"
 tmpback="$Back_Cyan"
 ;;
-2)tmppv="联通"
+cu)
 tmpfont="$Font_Green"
 tmpback="$Back_Green"
 ;;
-0)tmppv="移动"
+cm)
 tmpfont="$Font_Purple"
 tmpback="$Back_Purple"
 esac
-echo -ne "\r$tmpback$Font_White$Font_B  ${pname[${rmcode[$i]}]} $tmppv  $Font_Suffix$Back_White$tmpfont$Font_B  ${rmww[$ii]} -> ${rmcn[$ii]}  $Font_Suffix\n"
+echo -ne "\r$tmpback$Font_White$Font_B  ${pname[${rmcode[$i]}]} ${carrier_name_zh[${rmcarrier[$i]}]}  $Font_Suffix$Back_White$tmpfont$Font_B  ${rmww[$ii]} -> ${rmcn[$ii]}  $Font_Suffix\n"
 echo -ne "\r$Back_Blue$Font_White地理路径：${rmallgeo[$ii]}    自治系统路径：${rmallasn[$ii]} $Font_Suffix\n"
 local varb="${rmmaxhop[$ii]:-0}"
 varb=${varb#0}
@@ -1811,6 +1889,7 @@ local domain="$1"
 local rmode="$2"
 local rnum="$3"
 local ipv="$4"
+local port="$5"
 local tmode
 case "$rmode" in
 1)tmode="--tcp";;
@@ -1821,7 +1900,7 @@ local max_retries=10
 local retry_delay=5
 local retry_count=0
 while [[ $retry_count -lt $max_retries ]];do
-output=$(timeout -s SIGKILL 50 nexttrace "${nexttrace_mode_args[@]}" -p 80 -q 8 -"$ipv" "$tmode" --psize 1400 "$domain" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+output=$(timeout -s SIGKILL 50 nexttrace "${nexttrace_mode_args[@]}" -p "$port" -q 8 -"$ipv" "$tmode" --psize 1400 "$domain" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 [[ -n $(nexttrace_hop_rows text <<<"$output") ]]&&break
 retry_count=$((retry_count+1))
 [[ $retry_count -lt $max_retries ]]&&sleep "$retry_delay"
@@ -1862,6 +1941,28 @@ echo "$output"|awk -v rnum="$rnum" '
     }'
 }
 get_route_mode(){
+local ipv=$1 targets code carrier address port i province
+local -a addresses=() ports=()
+targets=$(probe_targets detail "$ipv" "$mode_route_pv")||return 1
+rmresu=()
+rmcode=()
+rmcarrier=()
+rmgia=0
+while IFS=$'\t' read -r code carrier address port;do
+[[ -n $code ]]||continue
+i=${#addresses[@]}
+addresses+=("$address")
+ports+=("$port")
+[[ $carrier == "-" ]]&&continue
+province=${province_ids[$code]}
+if [[ -z $province ]];then
+printf 'probe_nodes.json: unknown province code "%s" in route.detail\n' "$code" >&2
+return 1
+fi
+rmcode[$i]=$province
+rmcarrier[$i]=$carrier
+done <<<"$targets"
+rmtestnum=$((${#addresses[@]}-1))
 local -a nexttrace_mode_args=()
 nexttrace_init_mode
 ibar_step=19
@@ -1870,51 +1971,14 @@ local temp_info="$Font_Cyan$Font_B${sinfo[moderoute]}$Font_Suffix"
 show_progress_bar "$temp_info" $((50-${sinfo[lmoderoute]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
-local ipv=$1
-local rdomain
-rmresu=()
-rmcode[0]=31
-if [[ -z $mode_route_pv ]];then
-rmtestnum=9
-rmcode[1]=11
-rmcode[2]=11
-rmcode[3]=11
-rmcode[4]=31
-rmcode[5]=31
-rmcode[6]=31
-rmcode[7]=44
-rmcode[8]=44
-rmcode[9]=44
-rdomain[0]="sh-ct-v$ipv.ip.zstaticcdn.com"
-rdomain[1]="bj-ct-v$ipv.ip.zstaticcdn.com"
-rdomain[2]="bj-cu-v$ipv.ip.zstaticcdn.com"
-rdomain[3]="bj-cm-v$ipv.ip.zstaticcdn.com"
-rdomain[4]="sh-ct-v$ipv.ip.zstaticcdn.com"
-rdomain[5]="sh-cu-v$ipv.ip.zstaticcdn.com"
-rdomain[6]="sh-cm-v$ipv.ip.zstaticcdn.com"
-rdomain[7]="gd-ct-v$ipv.ip.zstaticcdn.com"
-rdomain[8]="gd-cu-v$ipv.ip.zstaticcdn.com"
-rdomain[9]="gd-cm-v$ipv.ip.zstaticcdn.com"
-else
-rmtestnum=3
-rmcode[1]="$mode_route_pv"
-rmcode[2]="$mode_route_pv"
-rmcode[3]="$mode_route_pv"
-rdomain[0]="sh-ct-v$ipv.ip.zstaticcdn.com"
-rdomain[1]="${pcode[$mode_route_pv]}-ct-v$ipv.ip.zstaticcdn.com"
-rdomain[2]="${pcode[$mode_route_pv]}-cu-v$ipv.ip.zstaticcdn.com"
-rdomain[3]="${pcode[$mode_route_pv]}-cm-v$ipv.ip.zstaticcdn.com"
-fi
 local max_threads=18
 local available_memory=1024
 [[ "$(uname)" != "Darwin" ]]&&available_memory=$(free -m|awk '/Mem:/ {print $7}')
 local max_threads_by_memory=$(echo "$available_memory / 28"|bc)
 ((max_threads_by_memory<max_threads))&&max_threads=$max_threads_by_memory
 local current_threads=0
-local tmpresult=$(for i in $(seq 0 $rmtestnum)
-do
-local protocol=1
-nexttrace_route "${rdomain[$i]}" "$protocol" "$i" "$ipv"&
+local tmpresult=$(for i in "${!addresses[@]}";do
+nexttrace_route "${addresses[i]}" 1 "$i" "$ipv" "${ports[i]}"&
 ((current_threads++))
 if ((current_threads>=max_threads));then
 wait -n
@@ -2056,16 +2120,64 @@ if [[ -n ${rmww[$ii]} ]];then
 [[ -n ${AS_MAPPING[${rmww[$ii]}]} ]]&&rmww[$ii]="${AS_MAPPING[${rmww[$ii]}]}"
 fi
 done
+return 0
 }
 read_test_nodes(){
-local script_dir=.
-[[ ${BASH_SOURCE[0]} == */* ]]&&script_dir="${BASH_SOURCE[0]%/*}"
-local ref_file="$script_dir/ref/$1"
-if [[ -r $ref_file ]];then
+local file=$1 script=${BASH_SOURCE[0]} script_dir ref_file
+case "$script" in
+""|/dev/fd/*|/dev/stdin|/proc/*/fd/*);;
+*)
+script_dir=.
+[[ $script == */* ]]&&script_dir="${script%/*}"
+ref_file="$script_dir/ref/$file"
+if [[ -e $ref_file ]];then
 cat "$ref_file"
-else
-curl -fsSL --max-time 15 "${rawgithub}main/ref/$1"
+return $?
 fi
+;;
+esac
+local ref_url=${NETQUALITY_REF_URL:-$probe_ref_url}
+if ! curl -fsSL --max-time 15 "${ref_url%/}/$file";then
+printf 'Unable to read NetQuality configuration "%s" from %s\n' "$file" "$ref_url" >&2
+return 1
+fi
+}
+probe_targets(){
+jq -r --arg section "$1" --arg family "ipv$2" --arg choice "${3:-}" '
+    def fail($message): error("probe_nodes.json: " + $message);
+    def groups:
+        to_entries[] | .key as $area | .value | to_entries[]
+        | {area: $area, carrier: .key, id: .value};
+    def province($code):
+        (.provinces[$code] // fail("no detailed route targets for " + $code))
+        | {($code): .} | groups;
+    .nodes as $nodes
+    | (if $section == "stun" then {area: $choice, carrier: "-", id: .stun[$choice]}
+       elif $section == "latency" then .latency | groups
+       elif $section == "summary" then .route.summary | groups
+       else .route.detail
+           | ({area: "auxiliary", carrier: "-", id: .auxiliary},
+              (if $choice == "" then .default[] as $code | province($code)
+               else province($choice) end))
+       end)
+    | . as $target
+    | if (.id | type) != "string" or .id == "" then fail("missing node ID for \(.area)/\(.carrier)") else . end
+    | .id as $id
+    | ($nodes[$id] // fail("unknown node ID \($id | tojson)"))
+    | .[$family] as $address
+    | if (($address | strings | test("^[A-Za-z0-9:][A-Za-z0-9_.:%-]*$")) // false) | not
+      then fail("node \($id | tojson) has no valid \($family) address")
+      elif $family == "ipv4" and ($address | contains(":"))
+      then fail("node \($id | tojson) has no valid ipv4 address")
+      elif ((.port | numbers | . >= 1 and . <= 65535 and . == floor) // false) | not
+      then fail("node \($id | tojson) has an invalid port")
+      elif $section == "stun" and (.port < 1024 or .port >= 65535)
+      then fail("STUN node \($id | tojson) requires a port from 1024 to 65534")
+      elif $target.carrier != "-" and (["ct", "cu", "cm"] | index($target.carrier)) == null
+      then fail("unknown carrier \($target.carrier | tojson) for node \($id | tojson)")
+      else [$target.area, $target.carrier, $address, .port] | @tsv
+      end
+' <<<"$probe_config"
 }
 parse_iperf3_result(){
 local server=$1
@@ -2083,6 +2195,7 @@ iperfresu[p]=0
 local port_count=$((portu-portl+1))
 local start_port=$((portl+RANDOM%port_count))
 local preferred_port=${7:-0}
+local section=${8:-iperf}
 if ((preferred_port>=portl && preferred_port<=portu));then
 start_port=$preferred_port
 fi
@@ -2092,9 +2205,9 @@ infolen=$((${#6}*2))
 else
 infolen=${#6}
 fi
-local temp_info="$Font_Cyan$Font_B${sinfo[iperf]}$6$Font_Suffix"
+local temp_info="$Font_Cyan$Font_B${sinfo[$section]}$6$Font_Suffix"
 ((ibar_step+=2))
-show_progress_bar "$temp_info" $((50-${sinfo[liperf]}-infolen))&
+show_progress_bar "$temp_info" $((50-${sinfo[l$section]}-infolen))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 local attempt port response metrics bits_per_second retransmits
@@ -2172,10 +2285,10 @@ echo "$color$(printf '%4s' "$result")$Font_Suffix"
 }
 process_wwpingtestresult(){
 local testresult=$1
+local ipv=$2
 local -A midresu
 local -A midresu2
 local tmp_space
-local ipv
 local index
 local numbers
 local total
@@ -2188,7 +2301,6 @@ line=$(echo "$line"|xargs)
 [[ -z $line ]]&&continue
 IFS=' ' read -ra parts <<<"$line"
 index="${parts[1]}${parts[2]}${parts[3]}"
-ipv="${parts[2]}"
 ipout[$index]="${parts[4]}"
 done
 local keys=($(echo "${!icity[@]}"|tr ' ' '\n'|sort -n))
@@ -2243,10 +2355,24 @@ done
 iperf_test(){
 ibar_step=48
 local ipv=$1
-local json_data code server portl portu city cityzh delay_port
-local -A delay_ports
+local json_data rows code server portl portu city cityzh delay_server delay_port
+local -A delay_servers=() delay_ports=()
 json_data=$(read_test_nodes iperf.json)||return 1
-while IFS=" " read -r code server portl portu city cityzh delay_port;do
+rows=$(jq -r --arg ipv "$ipv" '
+    .[] | if $ipv == "6" then . + (.ipv6 // {}) else . end
+    | [.code, .server, .portl, .portu, .city, .cityzh, (.delay_server // .server), (.delay_port // 80)]
+    | @tsv
+' <<<"$json_data")||return 1
+icity=()
+idm=()
+iportl=()
+iportu=()
+ipout=()
+iavg=()
+iresu=()
+isout=()
+while IFS=$'\t' read -r code server portl portu city cityzh delay_server delay_port;do
+[[ -n $code ]]||continue
 if [[ $YY == "cn" ]];then
 icity["$code"]="$cityzh"
 else
@@ -2255,18 +2381,17 @@ fi
 idm["$code"]="$server"
 iportl["$code"]="$portl"
 iportu["$code"]="$portu"
+delay_servers["$code"]="$delay_server"
 delay_ports["$code"]="$delay_port"
-done < <(jq -r --arg ipv "$ipv" '
-    .[] | if $ipv == "6" then . + (.ipv6 // {}) else . end
-    | "\(.code) \(.server) \(.portl) \(.portu) \(.city) \(.cityzh) \(.delay_port // 80)"
-' <<<"$json_data")
+done <<<"$rows"
 local keys=($(echo "${!icity[@]}"|tr ' ' '\n'|sort -n))
+((${#keys[@]}))||return 0
 if [[ $mode_low -eq 0 ]];then
 for key in "${keys[@]}";do
-parse_iperf3_result "${idm[$key]}" ${iportl[$key]} ${iportu[$key]} $ipv 0 "${icity[$key]}${siperf[send]}"
+parse_iperf3_result "${idm[$key]}" "${iportl[$key]}" "${iportu[$key]}" "$ipv" 0 "${icity[$key]}${siperf[send]}"
 isout["$key${ipv}1"]=${iperfresu[s]}
 isout["$key${ipv}2"]=${iperfresu[r]}
-parse_iperf3_result "${idm[$key]}" ${iportl[$key]} ${iportu[$key]} $ipv 1 "${icity[$key]}${siperf[recv]}" "${iperfresu[p]}"
+parse_iperf3_result "${idm[$key]}" "${iportl[$key]}" "${iportu[$key]}" "$ipv" 1 "${icity[$key]}${siperf[recv]}" "${iperfresu[p]}"
 isout["$key${ipv}3"]=${iperfresu[s]}
 isout["$key${ipv}4"]=${iperfresu[r]}
 done
@@ -2285,13 +2410,7 @@ local current_threads=0
 local tmpresult=$(for i in $(seq 1 $pingww_test_count)
 do
 for key in "${keys[@]}";do
-if [[ $key -eq 41 ]];then
-ping_test "speedtest.fra1.de.leaseweb.net" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv"&
-elif [[ $key -eq 43 ]];then
-ping_test "speedtest.ams1.nl.leaseweb.net" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv"&
-else
-ping_test "${idm[$key]}" "TCP" 1400 "$i" "${icity[$key]}" "$key" "$ipv" "${delay_ports[$key]}"&
-fi
+ping_test "${delay_servers[$key]}" "TCP" 1400 "$i" "$key" "$key" "$ipv" "${delay_ports[$key]}"&
 ((current_threads++))
 if ((current_threads>=max_threads));then
 wait -n
@@ -2300,7 +2419,8 @@ fi
 done
 done
 wait)
-process_wwpingtestresult "$tmpresult"
+process_wwpingtestresult "$tmpresult" "$ipv"
+return 0
 }
 show_iperf(){
 echo -ne "\r${siperf[title]}\n"
@@ -2363,7 +2483,7 @@ local num=$1
 local color
 local result
 if [[ ! $num =~ ^-?[0-9]+$ ]];then
-echo -e "$Font_Red     -$Font_Suffix"
+printf '     —'
 return
 fi
 if [ "$num" -lt 0 ];then
@@ -2392,13 +2512,85 @@ result="1m+"
 fi
 echo "$color$(printf '%6s' "$result")$Font_Suffix"
 }
+speedtest_row(){
+local key=$1 tmp_space prefix
+if [[ $YY == "cn" ]];then
+tmp_space=$((13-${#scity[$key]}*2-${#spv[$key]}*2))
+prefix="$Font_Cyan${scity[$key]}${spv[$key]}$(printf '%*s' "$((tmp_space > 0 ? tmp_space : 1))" '')"
+else
+tmp_space=$((10-${#scity[$key]}))
+prefix="$Font_Cyan${scity[$key]}$(printf '%*s' "$((tmp_space > 0 ? tmp_space : 1))" '')${spv[$key]} $Font_Suffix"
+fi
+printf '%s' "$prefix"
+if [[ -n ${sout[${key}1]+set} ]];then
+printf '%s%s  %s%s' "$(convert_b2m "${sout[${key}1]}")" "$(convert_delay "${sout[${key}2]}")" "$(convert_b2m "${sout[${key}3]}")" "$(convert_delay "${sout[${key}4]}")"
+else
+printf '%s%-26s%s' "$Font_Yellow" SKIP "$Font_Suffix"
+fi
+}
 speedtest_test(){
 ibar_step=36
 sspeedtest[notice]=""
-local json_data code id city cityzh provider providerzh
+scity=()
+spv=()
+sid=()
+sout=()
+sresu=()
+case "$domestic_backend" in
+iperf3)domestic_iperf_test;;
+ookla)ookla_speedtest_test;;
+esac
+}
+domestic_iperf_test(){
+local rows id carrier city cityzh server portl portu key=0 label
+local -A measured=()
+rows=$(jq -r '
+    def nonempty: (strings | length > 0) // false;
+    def port: (numbers | . >= 1 and . <= 65535 and . == floor) // false;
+    .nodes | if type != "array" then error("domestic_speedtest.json: nodes must be an array") else .[] end
+    | .carrier as $carrier
+    | if ([.id, .city, (.cityzh // .city)] | all(.[]; nonempty) | not)
+      then error("domestic_speedtest.json: each node requires an ID and city")
+      elif (["ct", "cu", "cm"] | index($carrier)) == null
+      then error("domestic_speedtest.json: invalid carrier for node \(.id | tojson)")
+      elif ((.server | strings | test("^[A-Za-z0-9][A-Za-z0-9_.-]*$")) // false) | not
+      then error("domestic_speedtest.json: invalid IPv4 address or domain for node \(.id | tojson)")
+      elif ((.portl | port) and (.portu | port) and .portl <= .portu) | not
+      then error("domestic_speedtest.json: invalid port range for node \(.id | tojson)")
+      else [.id, .carrier, .city, (.cityzh // .city), .server, .portl, .portu] | @tsv end
+' <<<"$domestic_config")||return 1
+while IFS=$'\t' read -r id carrier city cityzh server portl portu;do
+[[ -n $id ]]||continue
+((key+=1))
+[[ $YY == "cn" ]]&&city=$cityzh
+scity[$key]=$city
+spv[$key]=${sroute[$carrier]}
+sid[$key]=$id
+label="$city${spv[$key]}"
+[[ $YY == "en" ]]&&label="$city ${spv[$key]}"
+parse_iperf3_result "$server" "$portl" "$portu" 4 0 "$label${siperf[send]}" 0 speedtest
+sout[${key}1]=${iperfresu[s]}
+sout[${key}2]=null
+parse_iperf3_result "$server" "$portl" "$portu" 4 1 "$label${siperf[recv]}" "${iperfresu[p]}" speedtest
+sout[${key}3]=${iperfresu[s]}
+sout[${key}4]=null
+if [[ ${sout[${key}1]} -ge 0 || ${sout[${key}3]} -ge 0 ]];then
+measured[$carrier]=$((${measured[$carrier]:-0}+1))
+sresu[${carrier_num[$carrier]}:${measured[$carrier]}]=$(speedtest_row "$key")
+fi
+done <<<"$rows"
+for carrier in ct cu cm;do
+[[ -n ${measured[$carrier]} ]]&&continue
+sresu[${carrier_num[$carrier]}:1]="$Font_Cyan${sroute[$carrier]} $Font_Yellow${sspeedtest[missing]}$Font_Suffix"
+done
+return 0
+}
+ookla_speedtest_test(){
+local json_data rows code id city cityzh provider providerzh
 local -a keys=()
 json_data=$(read_test_nodes speedtest_cn.json)||return 1
-while IFS=" " read -r code id city cityzh provider providerzh;do
+rows=$(jq -r 'sort_by(-(.preferred // 0), .code)[] | [.code, .id, .city, .cityzh, .provider, .providerzh] | @tsv' <<<"$json_data")||return 1
+while IFS=$'\t' read -r code id city cityzh provider providerzh;do
 [[ $code =~ ^[1-4][0-9]+$ && $id =~ ^[0-9]+$ ]]||continue
 keys+=("$code")
 if [[ $YY == "cn" ]];then
@@ -2409,9 +2601,9 @@ scity["$code"]="$city"
 spv["$code"]="$provider"
 fi
 sid["$code"]="$id"
-done < <(jq -r 'sort_by(-(.preferred // 0), .code)[] | "\(.code) \(.id) \(.city) \(.cityzh) \(.provider) \(.providerzh)"' <<<"$json_data")
+done <<<"$rows"
 local -a selected failed
-local carrier key slot rejected tmp_space
+local carrier key slot rejected
 local rate_limited=0
 for carrier in 3 1 2;do
 selected=()
@@ -2445,28 +2637,18 @@ done
 slot=0
 for key in "${selected[@]}";do
 ((slot+=1))
-if [[ $YY == "cn" ]];then
-tmp_space=$((13-${#scity[$key]}*2-${#spv[$key]}*2))
-sresu[$carrier$slot]="$Font_Cyan${scity[$key]}${spv[$key]}$(printf "%${tmp_space}s\n")"
-else
-tmp_space=$((10-${#scity[$key]}))
-sresu[$carrier$slot]="$Font_Cyan${scity[$key]}$(printf "%${tmp_space}s\n")${spv[$key]} $Font_Suffix"
-fi
-if [[ -n ${sout[${key}1]+set} ]];then
-sresu[$carrier$slot]+="$(convert_b2m "${sout[${key}1]}")$(convert_delay "${sout[${key}2]}")  $(convert_b2m "${sout[${key}3]}")$(convert_delay "${sout[${key}4]}")"
-else
-sresu[$carrier$slot]+="$Font_Yellow$(printf '%-26s' 'SKIP')$Font_Suffix"
-fi
+sresu[$carrier:$slot]=$(speedtest_row "$key")
 done
 done
 if ((rate_limited));then
 sspeedtest[notice]="${sspeedtest[limit]}"
 fi
+return 0
 }
 show_speedtest(){
 echo -ne "\r${sspeedtest[title]}\n"
 local count=0
-local keys=($(echo "${!sresu[@]}"|tr ' ' '\n'|sort -n))
+local keys=($(printf '%s\n' "${!sresu[@]}"|sort -t: -k1,1n -k2,2n))
 for key in "${keys[@]}";do
 ((count++))
 if ((count%2==0));then
@@ -2780,8 +2962,6 @@ fi
 [[ $mode_ping -eq 1 && $mode_skip == *"4"* ]]&&ERRORcode=9
 [[ $mode_route -eq 1 && $mode_skip == *"5"* ]]&&ERRORcode=9
 [[ $mode_skip == *"1"* && $mode_skip == *"2"* && $mode_skip == *"3"* && $mode_skip == *"4"* && $mode_skip == *"5"* && $mode_skip == *"6"* && $mode_skip == *"7"* ]]&&ERRORcode=9
-[[ $IPV4check -eq 1 && $IPV6check -eq 0 && $IPV4work -eq 0 ]]&&ERRORcode=40
-[[ $IPV4check -eq 0 && $IPV6check -eq 1 && $IPV6work -eq 0 ]]&&ERRORcode=60
 CurlARG="$useNIC$usePROXY"
 }
 show_help(){
@@ -2856,35 +3036,41 @@ ADLines=$(((adCount+1)*12))
 fi
 }
 read_ref(){
-ISO3166=$(curl -sL -m 10 "${rawgithub}main/ref/iso3166.json")
-RESPONSE=$(curl -sL -m 10 "${rawgithub}main/ref/province.json")
-while IFS=" " read -r province code short name;do
+local json_data rows province code short name
+if [[ $mode_skip != *1* ]];then
+ISO3166=$(read_test_nodes iso3166.json)
+fi
+if [[ $mode_skip != *4* || ($mode_skip != *5* && $mode_route -eq 1) ]];then
+json_data=$(read_test_nodes province.json)||return 1
+rows=$(jq -r '.[] | select(.province < 70) | [.province, .code, .short, .name] | @tsv' <<<"$json_data")||return 1
+while IFS=$'\t' read -r province code short name;do
+[[ -n $province ]]||continue
 pcode[$province]=$code
+province_ids[$code]=$province
 pshort[$province]=$short
 pname[$province]=$(echo "$name"|sed -E 's/(省|市|自治区|维吾尔|壮族|回族)//g')
-pcode_lower=$(echo "$code"|tr '[:upper:]' '[:lower:]')
-pdm[${province}14]="$pcode_lower-ct-v4.ip.zstaticcdn.com"
-pdm[${province}24]="$pcode_lower-cu-v4.ip.zstaticcdn.com"
-pdm[${province}34]="$pcode_lower-cm-v4.ip.zstaticcdn.com"
-pdm[${province}16]="$pcode_lower-ct-v6.ip.zstaticcdn.com"
-pdm[${province}26]="$pcode_lower-cu-v6.ip.zstaticcdn.com"
-pdm[${province}36]="$pcode_lower-cm-v6.ip.zstaticcdn.com"
-done < <(echo "$RESPONSE"|jq -r '.[] | select(.province < 70) | "\(.province) \(.code) \(.short) \(.name)"')
+done <<<"$rows"
+fi
 if [[ -n $mode_route_pv ]];then
-lower_optarg="$mode_route_pv"
+local lower_optarg="$mode_route_pv"
 mode_route_pv=""
 for province in "${!pcode[@]}";do
-lower_pcode=$(echo "${pcode[$province]}"|tr '[:upper:]' '[:lower:]')
-if [[ $lower_optarg == "$lower_pcode" || $lower_optarg == "${pshort[$province]}" || $lower_optarg == "${pname[$province]}" ]];then
-mode_route_pv="$province"
+code=${pcode[$province]}
+if [[ $lower_optarg == "${code,,}" || $lower_optarg == "${pshort[$province]}" || $lower_optarg == "${pname[$province]}" ]];then
+mode_route_pv="$code"
 break
 fi
 done
 [[ -z $mode_route_pv ]]&&ERRORcode=21
 fi
+if [[ $mode_skip != *5* ]];then
+local as
 while read -r as name;do
+[[ -n $as ]]||continue
 AS_MAPPING["$as"]="$name"
-done < <(curl -sL "${rawgithub}main/ref/AS_Mapping.txt")
+done < <(read_test_nodes AS_Mapping.txt)
+fi
+return 0
 }
 save_json(){
 local head_updates=""
@@ -2952,8 +3138,7 @@ connectivity_updates+=".Connectivity += [{\"ID\": $id, \"ASN\": ${casn[$id]:-nul
 done
 netdata=$(echo "$netdata"|jq "$head_updates$bgp_updates$local_updates$connectivity_updates.")
 local delay_objects=()
-local keys=($(echo "${!pcode[@]}"|tr ' ' '\n'|sort -n))
-for key in "${keys[@]}";do
+for key in "${delay_provinces[@]}";do
 delay_object="{
             \"Code\": \"${pcode[$key]:-null}\",
             \"Name\": \"${pshort[$key]:-null}\",
@@ -2996,21 +3181,20 @@ done
 transfer_object+="}}"
 netdata=$(echo "$netdata"|jq --argjson transfer_object "$transfer_object" '.Transfer += [$transfer_object]')
 done
-local speedtest_object=()
+local send_speed receive_speed
 local keys=($(echo "${!scity[@]}"|tr ' ' '\n'|sort -n))
 for key in "${keys[@]}";do
-if [[ ${sout[${key}1]} -gt 0 || ${sout[${key}2]} -gt 0 || ${sout[${key}3]} -gt 0 || ${sout[${key}4]} -gt 0 ]];then
-speedtest_object="{
-                \"City\": \"${scity[$key]:-null}\",
-                \"Provider\": \"${spv[$key]:-null}\",
-                \"ID\": \"${sid[$key]:-null}\",
-                \"SendSpeed\": \"${sout[${key}1]:-null}\",
-                \"SendDelay\": \"${sout[${key}2]:-null}\",
-                \"ReceiveSpeed\": \"${sout[${key}3]:-null}\",
-                \"ReceiveDelay\": \"${sout[${key}4]:-null}\"
-            }"
-netdata=$(echo "$netdata"|jq --argjson speedtest_object "$speedtest_object" '.Speedtest += [$speedtest_object]')
-fi
+send_speed=${sout[${key}1]:--1}
+receive_speed=${sout[${key}3]:--1}
+[[ $send_speed -lt 0 && $receive_speed -lt 0 ]]&&continue
+[[ $send_speed -lt 0 ]]&&send_speed=null
+[[ $receive_speed -lt 0 ]]&&receive_speed=null
+netdata=$(jq --arg city "${scity[$key]}" --arg provider "${spv[$key]}" --arg id "${sid[$key]}" \
+    --arg send "$send_speed" --arg send_delay "${sout[${key}2]:-null}" \
+    --arg receive "$receive_speed" --arg receive_delay "${sout[${key}4]:-null}" '
+    .Speedtest += [{City: $city, Provider: $provider, ID: $id, SendSpeed: $send,
+                    SendDelay: $send_delay, ReceiveSpeed: $receive, ReceiveDelay: $receive_delay}]
+' <<<"$netdata")
 done
 }
 check_Net(){
@@ -3032,13 +3216,14 @@ countRunTimes
 [[ $mode_skip != *"1"* ]]&&db_henet $2
 [[ $mode_skip != *"1"* && $2 -eq 4 && -n ${bgp[prefixnum]} ]]&&get_neighbor
 getnat=()
-[[ $mode_skip != *"2"* && $2 -eq 4 ]]&&get_nat
+if [[ $mode_skip != *"2"* && $2 -eq 4 ]];then get_nat||return 1;fi
 [[ $mode_skip != *"2"* ]]&&get_tcp
-[[ $mode_skip != *"4"* ]]&&get_delay $2
-[[ $mode_skip != *"5"* && $mode_route -eq 0 ]]&&get_route $2
-[[ $mode_skip != *"5"* && $mode_route -eq 1 ]]&&get_route_mode $2
-[[ $mode_skip != *"6"* && $2 -eq 4 ]]&&speedtest_test
-[[ $mode_skip != *"7"* ]]&&iperf_test $2
+if [[ $mode_skip != *"4"* ]];then get_delay "$2"||return 1;fi
+if [[ $mode_skip != *"5"* ]];then
+if [[ $mode_route -eq 0 ]];then get_route "$2"||return 1;else get_route_mode "$2"||return 1;fi
+fi
+if [[ $mode_skip != *"6"* && $2 -eq 4 ]];then speedtest_test||return 1;fi
+if [[ $mode_skip != *"7"* ]];then iperf_test "$2"||return 1;fi
 echo -ne "$Font_LineClear" 1>&2
 if [ $2 -eq 4 ]||[[ $IPV4work -eq 0 || $IPV4check -eq 0 ]];then
 for ((i=0; i<ADLines; i++));do
@@ -3073,28 +3258,41 @@ fi
 }
 generate_random_user_agent
 export LC_CTYPE=en_US.UTF-8 2>/dev/null
-check_connectivity
-get_ipv4
-get_ipv6
-is_valid_ipv4 $IPV4
-is_valid_ipv6 $IPV6
 get_opts "$@"
-[[ mode_no -eq 0 ]]&&install_dependencies 1>&2
 set_language
-read_ref
+if [[ $ERRORcode -eq 0 ]];then
+if [[ $mode_no -eq 0 ]];then install_dependencies base 1>&2||exit $?;fi
+check_connectivity
+[[ $IPV4check -eq 1 ]]&&get_ipv4&&is_valid_ipv4 "$IPV4"
+[[ $IPV6check -eq 1 ]]&&get_ipv6&&is_valid_ipv6 "$IPV6"
+[[ $IPV4check -eq 1 && $IPV6check -eq 0 && $IPV4work -eq 0 ]]&&ERRORcode=40
+[[ $IPV4check -eq 0 && $IPV6check -eq 1 && $IPV6work -eq 0 ]]&&ERRORcode=60
+fi
+if [[ $ERRORcode -eq 0 ]];then read_ref||exit 1;fi
 if [[ $ERRORcode -ne 0 ]];then
 echo -ne "\r$Font_B$Font_Red${swarn[$ERRORcode]}$Font_Suffix\n"
 exit $ERRORcode
 fi
+if [[ $mode_skip != *4* || $mode_skip != *5* || ($mode_skip != *2* && $IPV4check -eq 1 && $IPV4work -eq 1) ]];then
+probe_config=$(read_test_nodes probe_nodes.json)||exit 1
+fi
+if [[ $mode_skip != *6* && $IPV4check -eq 1 && $IPV4work -eq 1 ]];then
+domestic_config=$(read_test_nodes domestic_speedtest.json)||exit 1
+domestic_backend=$(jq -er '
+    .backend | if . == "iperf3" or . == "ookla" then .
+    else error("domestic_speedtest.json: backend must be \"iperf3\" or \"ookla\", got \(tojson)") end
+' <<<"$domestic_config")||exit 1
+fi
+if [[ $mode_no -eq 0 ]];then install_dependencies tests 1>&2||exit $?;fi
 clear
 show_ad
 report_status=1
 if [[ $IPV4work -ne 0 && $IPV4check -ne 0 ]];then
-check_Net "$IPV4" 4
-report_status=$?
+check_Net "$IPV4" 4||exit $?
+report_status=0
 fi
 if [[ $IPV6work -ne 0 && $IPV6check -ne 0 ]];then
-check_Net "$IPV6" 6
-report_status=$?
+check_Net "$IPV6" 6||exit $?
+report_status=0
 fi
 exit "$report_status"

@@ -1,0 +1,50 @@
+{
+  "backend": "iperf3",
+  "nodes": [
+    {
+      "id": "chengdu-cu",
+      "carrier": "cu",
+      "city": "Chengdu",
+      "cityzh": "成都",
+      "server": "116.169.118.91",
+      "portl": 5201,
+      "portu": 5202
+    },
+    {
+      "id": "fuzhou-ct",
+      "carrier": "ct",
+      "city": "Fuzhou",
+      "cityzh": "福州",
+      "server": "59.56.22.40",
+      "portl": 5202,
+      "portu": 5203
+    },
+    {
+      "id": "nanjing-ct",
+      "carrier": "ct",
+      "city": "Nanjing",
+      "cityzh": "南京",
+      "server": "114.230.93.99",
+      "portl": 5202,
+      "portu": 5205
+    },
+    {
+      "id": "wenzhou-ct",
+      "carrier": "ct",
+      "city": "Wenzhou",
+      "cityzh": "温州",
+      "server": "122.228.230.122",
+      "portl": 5211,
+      "portu": 5212
+    },
+    {
+      "id": "zhengzhou-ct",
+      "carrier": "ct",
+      "city": "Zhengzhou",
+      "cityzh": "郑州",
+      "server": "123.53.44.221",
+      "portl": 5201,
+      "portu": 5204
+    }
+  ]
+}

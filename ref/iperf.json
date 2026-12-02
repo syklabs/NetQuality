@@ -2,6 +2,7 @@
   {
     "code": 11,
     "server": "speedtest.hkg12.hk.leaseweb.net",
+    "delay_port": 80,
     "portl": 5201,
     "portu": 5210,
     "provider": "Leaseweb",
@@ -12,6 +13,7 @@
   {
     "code": 12,
     "server": "speedtest.tyo11.jp.leaseweb.net",
+    "delay_port": 80,
     "portl": 5201,
     "portu": 5210,
     "provider": "Leaseweb",
@@ -22,6 +24,7 @@
   {
     "code": 13,
     "server": "speedtest.sin1.sg.leaseweb.net",
+    "delay_port": 80,
     "portl": 5201,
     "portu": 5210,
     "provider": "Leaseweb",
@@ -32,6 +35,7 @@
   {
     "code": 21,
     "server": "speedtest.syd12.au.leaseweb.net",
+    "delay_port": 80,
     "portl": 5201,
     "portu": 5210,
     "provider": "Leaseweb",
@@ -42,6 +46,7 @@
   {
     "code": 31,
     "server": "speedtest.lax12.us.leaseweb.net",
+    "delay_port": 80,
     "portl": 5201,
     "portu": 5210,
     "provider": "Leaseweb",
@@ -52,6 +57,7 @@
   {
     "code": 32,
     "server": "speedtest.nyc1.us.leaseweb.net",
+    "delay_port": 80,
     "portl": 5201,
     "portu": 5210,
     "provider": "Leaseweb",
@@ -62,6 +68,8 @@
   {
     "code": 41,
     "server": "fra.speedtest.clouvider.net",
+    "delay_server": "speedtest.fra1.de.leaseweb.net",
+    "delay_port": 80,
     "portl": 5200,
     "portu": 5209,
     "provider": "Clouvider",
@@ -72,6 +80,7 @@
   {
     "code": 42,
     "server": "speedtest.lon1.uk.leaseweb.net",
+    "delay_port": 80,
     "portl": 5201,
     "portu": 5210,
     "provider": "Leaseweb",
@@ -82,6 +91,8 @@
   {
     "code": 43,
     "server": "iperf-ams-nl.eranium.net",
+    "delay_server": "speedtest.ams1.nl.leaseweb.net",
+    "delay_port": 80,
     "portl": 5201,
     "portu": 5210,
     "provider": "Eranium",
