@@ -1,5 +1,13 @@
 {
-  "backend": "iperf3",
+  "_comment": [
+    "第六节目前这五个 iPerf3 节点的候选地址来自 iPERF3 Server List 的亚洲清单 https://github.com/R0GGER/public-iperf3-servers#asia",
+    "查找新节点时，在 https://iperf3serverlist.net/ 按国家筛选 CN，记录城市、IP 或主机名和公开的 TCP 端口。也可下载目录的 CSV 或 JSON https://export.iperf3serverlist.net/",
+    "根据地址登记和 BGP 起源核对运营商。目录中的成都节点实际归属中国联通。可按 IP 查询 APNIC https://rdap.apnic.net/ip/116.169.118.91",
+    "在待测 VPS 上执行 iperf3 -4 -c HOST -p PORT -t 6 验证发送，再加 -R 验证接收。用实际地址和端口替换 HOST 和 PORT。",
+    "在 nodes 中为每条记录填写唯一的 id、carrier、city、IPv4 地址或域名 server，以及整数端口范围 portl 和 portu。cityzh 可填写中文城市名。carrier 可填 ct 电信、cu 联通或 cm 移动。",
+    "portl 和 portu 都包含在范围内。只有一个可用端口时，两项填写同一个值。",
+    "TCP 延迟默认探测测速主机，优先用本轮测速成功的端口，双向都失败时用 portl。可选填 delay_server 和 delay_port 指定独立的延迟探测目标。"
+  ],
   "nodes": [
     {
       "id": "chengdu-cu",

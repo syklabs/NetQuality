@@ -1,5 +1,15 @@
 [
   {
+    "_comment": [
+      "第七节沿用项目改造前已有的国际节点表。下面的公开资料可用于核对现有地址和查找新节点。",
+      "Leaseweb 官方测速页列出各机房的主机名和 iPerf3 端口 https://kb.leaseweb.com/kb/network/network-link-speeds/",
+      "Clouvider 法兰克福的地址和端口可按 fra.speedtest.clouvider.net 在公开测试记录中查询 https://test.iperf3serverlist.net/",
+      "Eranium 阿姆斯特丹及 Edgoo 圣保罗的地址和端口可查 YABS 节点文档 https://github.com/masonr/yet-another-bench-script/wiki/Tests-Network-iperf3#the-server-list",
+      "FortiSASE 圣保罗的 IP 可查服务商测速页 https://gru-f1.speed.fortisase.com/ 。在 https://iperf3serverlist.net/ 搜索 IP 可查看公开端口，也可按地区查找其他节点。",
+      "每条填写唯一的整数 code、server、portl、portu、city 和 cityzh。provider 和 countrycode 用于记录服务商和两字母国家或地区代码。只有一个可用端口时，portl 和 portu 填同一个值。",
+      "延迟探测可以单独填写 delay_server 和 delay_port，省略时使用测速主机和 80 端口。ipv6 对象可覆盖同名字段，省略的字段继承外层。",
+      "在待测 VPS 上用 iperf3 -4 -c HOST -p PORT -t 6 验证 IPv4 发送，再加 -R 验证接收。HOST 和 PORT 换成实际值，验证 IPv6 时把 -4 改成 -6。"
+    ],
     "code": 11,
     "server": "speedtest.hkg12.hk.leaseweb.net",
     "delay_port": 80,

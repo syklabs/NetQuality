@@ -15,7 +15,7 @@
 - Base data sourced from *BGP.TOOLS* and *BGP.HE.NET* databases
 - Intuitive display of upstream and access information
 - Return latency tests for China Mainland’s 31 provinces/cities/autonomous regions via China Telecom, China Unicom, and China Mobile
-- Bidirectional speed tests for China Mainland’s three major ISPs, with iPerf3 by default and Ookla as a manual option
+- TCP latency, bidirectional iPerf3 throughput, and retransmits for China Mainland’s three major ISPs
 - Full China Telecom/Unicom/Mobile return route display powered by *NextTrace*
 - Global speed and latency tests across five continents
 - Flexible test modes: latency mode, low data mode, selective section skipping
@@ -118,7 +118,7 @@ bash <(curl -Ls https://Net.Check.Place) -E -S 1234567
 bash <(curl -Ls https://Net.Check.Place) -l cn|en
 ```
 
-##### JSON output ([Example Output](https://github.com/xykt/NetQuality/blob/main/res/output.json)):
+##### JSON output ([Example Output](res/output.json)):
 
 ```bash
 bash <(curl -Ls https://Net.Check.Place) -Ej
@@ -174,14 +174,14 @@ A local script reads the `ref/` directory beside it first. When run online throu
 | 2. NAT | [probe_nodes.json](ref/probe_nodes.json) | `stun.direct` and `stun.fallback` select the STUN node for the two connectivity check outcomes |
 | 4. Latency | Same file | `latency` maps province and carrier codes to node IDs |
 | 5. Return routes | Same file | `route.summary` selects summary targets. `route.detail.default` lists the provinces for bare `-R`, `route.detail.provinces` defines each province’s targets, and `route.detail.auxiliary` selects the auxiliary target |
-| 6. Domestic speed | [domestic_speedtest.json](ref/domestic_speedtest.json) and [speedtest_cn.json](ref/speedtest_cn.json) | Set `backend` to `iperf3` or `ookla`. Ookla uses the server `id` in its own file |
+| 6. Domestic speed | [domestic_speedtest.json](ref/domestic_speedtest.json) | `server`, `portl`, and `portu` set the IPv4 transfer target. TCP latency uses the transfer host and a port that worked in the current run, or `portl` if both directions fail. Override either with `delay_server` or `delay_port` |
 | 7. Global transfer | [iperf.json](ref/iperf.json) | `server`, `portl`, and `portu` set the transfer target. `delay_server` and `delay_port` override latency probing, which defaults to port 80 on the transfer host. `ipv6` can override these fields for IPv6 |
 
 The lists in `probe_nodes.json` reference IDs in `nodes`. Each node has an `ipv4` or `ipv6` address for each supported IP family and a `port`. The STUN probe uses IPv4. Carrier codes `ct`, `cu`, and `cm` stand for China Telecom, China Unicom, and China Mobile.
 
-Add iPerf3 nodes to the `nodes` array in `domestic_speedtest.json` after confirming bidirectional throughput and carrier ownership from the VPS under test. Each entry takes `id`, `carrier`, `city`, `server`, `portl`, and `portu`, with optional `cityzh`. Carriers without a usable node show “No measurement,” and iPerf3 load latency is displayed as “—.”
+Add iPerf3 nodes to the `nodes` array in `domestic_speedtest.json` after confirming bidirectional throughput and carrier ownership from the VPS under test. Each entry takes `id`, `carrier`, `city`, `server`, `portl`, and `portu`, with optional `cityzh`. Sections 6 and 7 show TCP round-trip latency, throughput, and retransmits for each direction. Carriers with no results show “No measurement.” A displayed node shows “—” when the latency probe gets no result.
 
-Run only section 6 with the following command from the repository. Change `backend` and rerun the command to switch backends.
+Run only section 6 with the following command from the repository.
 
 ```bash
 bash net.sh -E -4 -p -S 123457
@@ -233,8 +233,6 @@ bash net.sh -E -4 -p -S 123457
 **Acknowledgments:**
 
 - Thanks to the NextTrace team​ ([Official Site](https://www.nxtrace.org/), [GitHub](https://github.com/nxtrace/NTrace-core)) for providing a stable and reliable ​three-network return route testing tool. The IP geolocation and network path data used in Part 5 of this project are provided by the official NextTrace API.
-
-- Thanks to Ookla for providing its command-line speed test. [Speedtest® CLI](https://www.speedtest.net/apps/cli)
 
 - Special thanks to [GlobalSign@Nodeseek](https://www.nodeseek.com/space/5813#/general) for providing a stable and reliable three-network test address, laying a solid foundation for one of the script's most important features.
 

@@ -15,7 +15,7 @@
 - 基础数据源自*BGP.TOOLS*及*BGP.HE.NET*数据库
 - 上游及接入信息直观展示
 - 中国大陆地区31个省/市/自治区电信/联通/移动三网回程延迟
-- 国内三网双向测速，默认使用 iPerf3，可切换到 Ookla
+- 国内三网 TCP 延迟、iPerf3 双向速率及重传统计
 - 基于*NextTrace*的三网回程完整路由展示
 - 全球五大洲网速及延迟测试
 - 延迟模式、低数据模式、跳过任意章节，多种测试方式弹性选择
@@ -109,7 +109,7 @@ bash <(curl -Ls https://Net.Check.Place) -S 1234567
 bash <(curl -Ls https://Net.Check.Place) -l cn|en
 ````
 
-##### JSON输出（[输出示例](https://github.com/xykt/NetQuality/blob/main/res/output.json)）：
+##### JSON输出（[输出示例](res/output.json)）：
 ````bash
 bash <(curl -Ls https://Net.Check.Place) -j
 ````
@@ -161,14 +161,14 @@ docker run --rm --net=host -it xykt/netquality & docker rmi xykt/netquality > NU
 | 二、NAT | [probe_nodes.json](ref/probe_nodes.json) | `stun.direct` 和 `stun.fallback` 选择 STUN 节点，分别对应联网检查直连成功和回退的情况 |
 | 四、延迟 | 同上 | `latency` 按省份代码和运营商选择节点，默认覆盖大陆 31 个省级行政区的三网 |
 | 五、回程 | 同上 | `route.summary` 选择普通模式节点，`route.detail.default` 指定不带省份的 `-R` 使用哪些省份，`route.detail.provinces` 维护各省份的详细路由节点，`route.detail.auxiliary` 选择辅助测点 |
-| 六、国内测速 | [domestic_speedtest.json](ref/domestic_speedtest.json) 和 [speedtest_cn.json](ref/speedtest_cn.json) | `backend` 选择 `iperf3` 或 `ookla`。Ookla 通过 `speedtest_cn.json` 的服务器 `id` 选点 |
+| 六、国内测速 | [domestic_speedtest.json](ref/domestic_speedtest.json) | `server`、`portl`、`portu` 指定 IPv4 测速对端。TCP 延迟默认探测该主机上本轮测速成功的端口，双向都失败时用 `portl`，可用 `delay_server` 和 `delay_port` 覆盖 |
 | 七、国际互连 | [iperf.json](ref/iperf.json) | `server`、`portl`、`portu` 指定测速对端，`delay_server` 和 `delay_port` 可单独指定延迟对端，默认使用测速主机的 80 端口。IPv6 可通过 `ipv6` 覆盖这些字段 |
 
 `probe_nodes.json` 的名单引用 `nodes` 中的节点 ID。节点记录 `ipv4`、`ipv6` 和 `port`，STUN 只使用 IPv4。运营商代码 `ct`、`cu`、`cm` 分别对应电信、联通、移动。第四节和第五节可引用同一节点，也可分别引用不同节点。
 
-在 `domestic_speedtest.json` 的 `nodes` 数组中填写已从待测 VPS 验证过双向测速和运营商归属的 iPerf3 节点。每项填写 `id`、`carrier`、`city`、`server`、`portl` 和 `portu`，可选填中文城市名 `cityzh`。缺少可用节点的运营商显示「缺测」，iPerf3 的负载延迟栏显示「—」。
+在 `domestic_speedtest.json` 的 `nodes` 数组中填写已从待测 VPS 验证过双向测速和运营商归属的 iPerf3 节点。每项填写 `id`、`carrier`、`city`、`server`、`portl` 和 `portu`，可选填中文城市名 `cityzh`。第六节和第七节都显示 TCP 往返延迟、双向速率和各方向的 TCP 重传次数。运营商没有测得任何数据时显示「缺测」，已显示的节点未测得延迟时显示「—」。
 
-在本仓库目录单独运行第六节。修改 `backend` 后重跑同一条命令即可切换后端。
+在本仓库目录单独运行第六节。
 
 ```bash
 bash net.sh -4 -p -S 123457
@@ -220,8 +220,6 @@ bash net.sh -4 -p -S 123457
 **Acknowledgments:**
 
 - 感谢NextTrace项目组（[官网](https://www.nxtrace.org/)，[GitHub](https://github.com/nxtrace/NTrace-core)）提供稳定可靠的三网回程路由测试工具，本项目第五部分所涉及IP地理位置及线路标注数据由NextTrace官方API提供。
-
-- 感谢 Ookla 提供命令行测速工具。[Speedtest® CLI](https://www.speedtest.net/apps/cli)
 
 - 感谢[GlobalSign@Nodeseek](https://www.nodeseek.com/space/5813#/general)提供稳定可靠的三网测试地址，你的付出为脚本最重要的功能之一奠定了坚实基础
 
