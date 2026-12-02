@@ -2189,6 +2189,7 @@ return 1
 }
 convert_b2m(){
 local bps=$1
+local show_tenths=${2:-0}
 local mbps
 local color
 if (($(echo "$bps < 0"|bc -l)));then
@@ -2212,7 +2213,14 @@ color=$Font_Red
 fi
 local display_rate=$mbps
 if [[ $mbps -eq 0 && $bps -gt 0 ]];then
-if [[ $bps -lt 1000 ]];then
+if [[ $show_tenths -eq 1 ]];then
+if [[ $bps -lt 100000 ]];then
+display_rate="<0.1"
+else
+local tenths=$(((bps+50000)/100000))
+printf -v display_rate '%d.%d' "$((tenths/10))" "$((tenths%10))"
+fi
+elif [[ $bps -lt 1000 ]];then
 display_rate="<0.001"
 else
 printf -v display_rate '0.%03d' "$((bps / 1000))"
@@ -2404,13 +2412,14 @@ printf '%d\n' "$((${#label}+${#wide}))"
 show_iperf(){
 local section=$1
 local -n results=$2 keys=$3
-local key carrier label width label_width=10
+local key carrier label width label_width=10 show_tenths=0
 for key in "${keys[@]}";do
 width=$(iperf_label_width "${results[$key:label]}")
 ((width>label_width))&&label_width=$width
 done
 local -a rows=()
 if [[ $section == domestic ]];then
+show_tenths=1
 local row_count
 for carrier in ct cu cm;do
 row_count=${#rows[@]}
@@ -2441,8 +2450,9 @@ printf '%b%s%*s%b' "$Font_Cyan" "$label" "$((label_width-$(iperf_label_width "$l
 if [[ $mode_low -eq 1 ]];then
 printf '        %bSKIP%b        ' "$Font_Green" "$Font_Suffix"
 else
-printf '%b%b%b%b' "$(convert_b2m "${results[$key:send]}")" "$(convert_retr "${results[$key:send_retr]}")" \
-    "$(convert_b2m "${results[$key:recv]}")" "$(convert_retr "${results[$key:recv_retr]}")"
+printf '%b%b%b%b' \
+    "$(convert_b2m "${results[$key:send]}" "$show_tenths")" "$(convert_retr "${results[$key:send_retr]}")" \
+    "$(convert_b2m "${results[$key:recv]}" "$show_tenths")" "$(convert_retr "${results[$key:recv_retr]}")"
 fi
 fi
 ((index++))
