@@ -2250,8 +2250,15 @@ color=$Font_Green
 else
 color=$Font_Red
 fi
-local tmp_space=$((6-${#mbps}))
-echo "$color$(printf "%${tmp_space}s\n")$Font_U$mbps$Font_Suffix"
+local display_rate=$mbps
+if [[ $mbps -eq 0 && $bps -gt 0 ]];then
+if [[ $bps -lt 1000 ]];then
+display_rate="<0.001"
+else
+printf -v display_rate '0.%03d' "$((bps / 1000))"
+fi
+fi
+printf '%s%*s%s%s%s\n' "$color" "$((6-${#display_rate}))" '' "$Font_U" "$display_rate" "$Font_Suffix"
 }
 convert_retr(){
 local num=$1
