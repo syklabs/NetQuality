@@ -51,10 +51,10 @@
   },
   {
     "code": 32,
-    "server": "nyc.speedtest.clouvider.net",
-    "portl": 5200,
-    "portu": 5209,
-    "provider": "Clouvider",
+    "server": "speedtest.nyc1.us.leaseweb.net",
+    "portl": 5201,
+    "portu": 5210,
+    "provider": "Leaseweb",
     "countrycode": "US",
     "city": "NewYork",
     "cityzh": "纽约"
@@ -91,10 +91,18 @@
   },
   {
     "code": 51,
-    "server": "speedtest.sao1.edgoo.net",
-    "portl": 9205,
-    "portu": 9240,
-    "provider": "Edgoo",
+    "server": "148.230.60.200",
+    "portl": 30001,
+    "portu": 30009,
+    "delay_port": 30001,
+    "provider": "FortiSASE",
+    "ipv6": {
+      "server": "speedtest.sao1.edgoo.net",
+      "portl": 9205,
+      "portu": 9240,
+      "delay_port": 80,
+      "provider": "Edgoo"
+    },
     "countrycode": "BR",
     "city": "SãoPaulo",
     "cityzh": "圣保罗"

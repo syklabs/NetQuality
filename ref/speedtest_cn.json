@@ -280,6 +280,34 @@
     "cityzh": "深圳"
   },
   {
+    "host": "speedtest.hk.chinamobile.com:8080",
+    "name": "Hong Kong",
+    "country": "Hong Kong",
+    "cc": "HK",
+    "sponsor": "CMHK Mobile Service",
+    "id": "32155",
+    "preferred": 1,
+    "code": 38,
+    "provider": "CM",
+    "providerzh": "移动",
+    "city": "HongKong",
+    "cityzh": "香港"
+  },
+  {
+    "host": "speedtestbb.hk.chinamobile.com:8080",
+    "name": "Hong Kong",
+    "country": "Hong Kong",
+    "cc": "HK",
+    "sponsor": "CMHK Broadband",
+    "id": "37639",
+    "preferred": 1,
+    "code": 39,
+    "provider": "CM",
+    "providerzh": "移动宽带",
+    "city": "HongKong",
+    "cityzh": "香港"
+  },
+  {
     "url": "http://speedtest.dukekunshan.edu.cn:8080/speedtest/upload.php",
     "lat": "31.3856",
     "lon": "120.9807",
